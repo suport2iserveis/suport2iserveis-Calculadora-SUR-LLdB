@@ -36107,29 +36107,38 @@ northing meters` + e
           resolution: l,
         };
       }
-      function Rl() {
-        return ul({
-          type: `FeatureCollection`,
-          features: [
-            {
-              type: `Feature`,
-              properties: { name: `AAE de demostració` },
-              geometry: {
-                type: `Polygon`,
-                coordinates: [
-                  [
-                    [1.739, 41.558],
-                    [1.763, 41.558],
-                    [1.768, 41.566],
-                    [1.758, 41.569],
-                    [1.746, 41.568],
-                    [1.739, 41.558],
-                  ],
-                ],
-              },
+      function syncTerritoryWithStudio(e, t, n) {
+        let r = new URLSearchParams(window.location.search),
+          i = r.get(`project`) ?? ``,
+          a = r.get(`studioOrigin`) ?? ``;
+        if (!i || !a || !window.opener) return;
+        let o = Math.round((yl(e) / 1e4) * 100) / 100,
+          s = t.map(
+            ({
+              geometry: e,
+              ...n
+            }) => n,
+          );
+        window.opener.postMessage(
+          {
+            type: `LLB_STUDIO_SYNC`,
+            projectId: i,
+            moduleKey: `territori`,
+            status: n ? `avisos` : `complet`,
+            itemCount: t.length,
+            warningCount: n,
+            summary: `${t.length} seccions · ${o.toLocaleString(`ca-ES`)} ha`,
+            source: `Calculadora territorial AAE v7`,
+            data: {
+              sections: t.length,
+              areaHa: o,
+              censusCodes: t.map((e) => e.code),
+              aaeGeoJson: e,
+              results: s,
             },
-          ],
-        });
+          },
+          a,
+        );
       }
       function zl() {
         let [e, t] = (0, _.useState)(Xc),
@@ -36328,7 +36337,8 @@ northing meters` + e
               }).format(new Date()),
             ),
               v(`Càlcul completat`),
-              b(100));
+              b(100),
+              syncTerritoryWithStudio(t, s, l));
           } catch (e) {
             if (E.current !== n) return;
             (s(
@@ -36360,9 +36370,6 @@ northing meters` + e
             return;
           }
           ee(e, `Polígon dibuixat al mapa`);
-        }
-        function M() {
-          ee(Rl(), `AAE_demo_Piera.geojson`);
         }
         function ne() {
           ((E.current += 1),
@@ -36484,12 +36491,6 @@ northing meters` + e
                             }),
                             (0, Y.jsx)(`h2`, { children: `Prepara l’AAE` }),
                           ],
-                        }),
-                        (0, Y.jsx)(`button`, {
-                          className: `demo-button`,
-                          onClick: M,
-                          disabled: c || f,
-                          children: `Prova exemple`,
                         }),
                       ],
                     }),
@@ -38449,19 +38450,6 @@ northing meters` + e
         letter-spacing: -0.02em;
         margin: 0;
         font-size: 20px;
-      }
-      .demo-button {
-        color: var(--teal-dark);
-        white-space: nowrap;
-        background: #f5fbfa;
-        border: 1px solid #abd2cf;
-        border-radius: 9px;
-        padding: 7px 9px;
-        font-size: 12px;
-        font-weight: 700;
-      }
-      .demo-button:hover {
-        background: var(--teal-soft);
       }
       .single-upload {
         text-align: center;
