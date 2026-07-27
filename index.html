@@ -36107,20 +36107,26 @@ northing meters` + e
           resolution: l,
         };
       }
-      function syncTerritoryWithStudio(e, t, n) {
+      async function syncTerritoryWithStudio(e, t, n) {
         let r = new URLSearchParams(window.location.search),
-          i = r.get(`project`) ?? ``,
-          a = r.get(`studioOrigin`) ?? ``;
-        if (!i || !a || !window.opener) return;
+          i = window.__LLB_STUDIO_PROJECT_ID || r.get(`project`) || ``,
+          a = r.get(`studioOrigin`) ?? ``,
+          studioApi = r.get(`studioApi`) ?? ``,
+          studioSession = r.get(`studioSession`) ?? ``;
+        if (!i) {
+          window.__LLB_STUDIO_STATUS?.(`Selecciona un projecte de l’Studio abans de calcular.`, `error`);
+          return;
+        }
         let o = Math.round((yl(e) / 1e4) * 100) / 100,
           s = t.map(
             ({
               geometry: e,
               ...n
             }) => n,
-          );
-        window.opener.postMessage(
-          {
+          ),
+          submissionId = `aae-${crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`}`,
+          payload = {
+            action: `syncModule`,
             type: `LLB_STUDIO_SYNC`,
             projectId: i,
             moduleKey: `territori`,
@@ -36128,7 +36134,10 @@ northing meters` + e
             itemCount: t.length,
             warningCount: n,
             summary: `${t.length} seccions · ${o.toLocaleString(`ca-ES`)} ha`,
-            source: `Calculadora territorial AAE v7`,
+            source: `Calculadora territorial AAE v8`,
+            externalSubmissionId: submissionId,
+            versionLabel: `Versió AAE`,
+            submissionType: `aae`,
             data: {
               sections: t.length,
               areaHa: o,
@@ -36136,9 +36145,39 @@ northing meters` + e
               aaeGeoJson: e,
               results: s,
             },
-          },
-          a,
-        );
+          };
+        if (studioApi && studioSession) {
+          try {
+            window.__LLB_STUDIO_STATUS?.(`Desant la nova versió de l’AAE…`, ``);
+            let response = await fetch(studioApi, {
+                method: `POST`,
+                headers: {
+                  "Content-Type": `application/json`,
+                  "X-Studio-Session": studioSession,
+                  "X-Studio-Actor": `Calculadora territorial AAE v8`,
+                },
+                body: JSON.stringify(payload),
+              }),
+              result = await response.json();
+            if (!response.ok)
+              throw Error(result?.error || `L’Studio ha rebutjat l’enviament.`);
+            window.__LLB_STUDIO_STATUS?.(
+              `AAE desada a ${window.__LLB_STUDIO_PROJECT_NAME || `l’Studio`} · versió ${result?.syncedVersion?.versionNumber || `nova`}`,
+              `success`,
+            );
+            return;
+          } catch (error) {
+            window.__LLB_STUDIO_STATUS?.(
+              error instanceof Error ? error.message : `No s’ha pogut desar a l’Studio.`,
+              `error`,
+            );
+            return;
+          }
+        }
+        if (a && window.opener) {
+          window.opener.postMessage(payload, a);
+          window.__LLB_STUDIO_STATUS?.(`Resultat enviat a l’Studio.`, `success`);
+        }
       }
       function zl() {
         let [e, t] = (0, _.useState)(Xc),
@@ -39571,5 +39610,126 @@ northing meters` + e
   </head>
   <body>
     <div id="root"></div>
+    <style>
+      .studio-project-card {
+        background: #edf7f6;
+        border: 1px solid #b9d9d5;
+        border-radius: 10px;
+        display: grid;
+        gap: 7px;
+        margin-bottom: 12px;
+        padding: 11px;
+      }
+      .studio-project-card > span {
+        color: #42625e;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+      }
+      .studio-project-card select {
+        background: #fff;
+        border: 1px solid #a9c8c4;
+        border-radius: 8px;
+        color: #173b39;
+        padding: 9px 10px;
+        width: 100%;
+      }
+      .studio-project-card small {
+        color: #58736f;
+        line-height: 1.35;
+      }
+      .studio-project-card small.success { color: #17664d; }
+      .studio-project-card small.error { color: #9b3b2d; }
+    </style>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var studioApi = params.get("studioApi") || "";
+        var studioSession = params.get("studioSession") || "";
+        var initialProjectId = params.get("project") || "";
+        var initialProjectName = params.get("projectName") || "";
+        window.__LLB_STUDIO_PROJECT_ID = initialProjectId;
+        window.__LLB_STUDIO_PROJECT_NAME = initialProjectName;
+
+        function attachProjectSelector() {
+          if (!studioApi || !studioSession || document.getElementById("studio-project-card")) return;
+          var heading = document.querySelector(".sidebar .sidebar-heading");
+          if (!heading) return;
+          var card = document.createElement("label");
+          card.id = "studio-project-card";
+          card.className = "studio-project-card";
+          card.innerHTML =
+            '<span>Projecte de destinació a l’Studio</span>' +
+            '<select id="studio-project-select" aria-label="Projecte de l’Studio">' +
+            '<option value="">Carregant projectes…</option></select>' +
+            '<small id="studio-sync-state">Connectant amb l’Studio…</small>';
+          heading.insertAdjacentElement("afterend", card);
+          var select = card.querySelector("select");
+          select.addEventListener("change", function () {
+            var option = select.options[select.selectedIndex];
+            window.__LLB_STUDIO_PROJECT_ID = select.value;
+            window.__LLB_STUDIO_PROJECT_NAME = option ? option.textContent : "";
+            window.__LLB_STUDIO_STATUS(
+              select.value ? "Projecte seleccionat. El pròxim càlcul es desarà com una nova versió." : "Selecciona un projecte.",
+              select.value ? "" : "error"
+            );
+          });
+
+          fetch(studioApi + "?integration=projects", {
+            cache: "no-store",
+            headers: { "X-Studio-Session": studioSession }
+          }).then(function (response) {
+            return response.json().then(function (body) {
+              if (!response.ok) throw new Error(body.error || "No s’han pogut carregar els projectes.");
+              return body;
+            });
+          }).then(function (body) {
+            var projects = Array.isArray(body.projects) ? body.projects : [];
+            select.replaceChildren();
+            projects.forEach(function (project) {
+              var option = document.createElement("option");
+              option.value = project.id;
+              option.textContent = project.name + (project.area ? " · " + project.area : "");
+              option.dataset.projectName = project.name;
+              select.appendChild(option);
+            });
+            if (!projects.length) {
+              var empty = document.createElement("option");
+              empty.value = "";
+              empty.textContent = "No hi ha projectes actius";
+              select.appendChild(empty);
+              select.disabled = true;
+              window.__LLB_STUDIO_PROJECT_ID = "";
+              window.__LLB_STUDIO_PROJECT_NAME = "";
+              window.__LLB_STUDIO_STATUS("Crea primer un projecte a l’Studio.", "error");
+              return;
+            }
+            select.value = projects.some(function (project) { return project.id === initialProjectId; })
+              ? initialProjectId
+              : projects[0].id;
+            var selected = projects.find(function (project) { return project.id === select.value; });
+            window.__LLB_STUDIO_PROJECT_ID = select.value;
+            window.__LLB_STUDIO_PROJECT_NAME = selected ? selected.name : "";
+            window.__LLB_STUDIO_STATUS("Connectat. Cada càlcul complet es conservarà com una nova versió de l’AAE.", "success");
+          }).catch(function (error) {
+            select.innerHTML = '<option value="">Connexió no disponible</option>';
+            select.disabled = true;
+            window.__LLB_STUDIO_STATUS(error.message || "No s’ha pogut connectar amb l’Studio.", "error");
+          });
+        }
+
+        window.__LLB_STUDIO_STATUS = function (message, type) {
+          var state = document.getElementById("studio-sync-state");
+          if (!state) return;
+          state.textContent = message;
+          state.className = type || "";
+        };
+
+        var observer = new MutationObserver(attachProjectSelector);
+        observer.observe(document.getElementById("root"), { childList: true, subtree: true });
+        attachProjectSelector();
+      })();
+    </script>
   </body>
 </html>
