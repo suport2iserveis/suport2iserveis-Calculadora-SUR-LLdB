@@ -35199,7 +35199,15 @@ northing meters` + e
           { type: `FeatureCollection`, features: t }
         );
       }
-      function Yc({ aae: e, sections: t, selectedResult: q, onChange: n }) {
+      function Yc({
+        aae: e,
+        sections: t,
+        selectedResult: q,
+        onChange: n,
+        editableSections: municipalityEditMode = !1,
+        includedSectionCodes: includedMunicipalityCodes = [],
+        onToggleSection: onToggleMunicipalitySection,
+      }) {
         let r = (0, _.useRef)(null),
           i = (0, _.useRef)(null),
           a = (0, _.useRef)(null),
@@ -35386,11 +35394,38 @@ northing meters` + e
                 t &&
                   o
                     .geoJSON(t, {
-                      style: {
-                        color: `#242021`,
-                        weight: 2,
-                        fillColor: `#e6e4ea`,
-                        fillOpacity: 0.06,
+                      style: (e) => {
+                        let t = e?.properties ?? {},
+                          n =
+                            t.MUNDISSEC ??
+                            t.mundissec ??
+                            t.thematicid ??
+                            t.localid ??
+                            t.CUSEC ??
+                            t.cusec ??
+                            t.CODSEC ??
+                            t.codsec ??
+                            t.id,
+                          r = String(n ?? ``).replace(/^ID\.SU\./, ``),
+                          i =
+                            !municipalityEditMode ||
+                            includedMunicipalityCodes.includes(r);
+                        return i
+                          ? {
+                              color: `#242021`,
+                              weight: municipalityEditMode ? 2.5 : 2,
+                              fillColor: municipalityEditMode
+                                ? `#d9eee7`
+                                : `#e6e4ea`,
+                              fillOpacity: municipalityEditMode ? 0.2 : 0.06,
+                            }
+                          : {
+                              color: `#b84736`,
+                              weight: 2.5,
+                              dashArray: `7 5`,
+                              fillColor: `#efb2a7`,
+                              fillOpacity: 0.34,
+                            };
                       },
                       onEachFeature: (e, t) => {
                         let n = e.properties ?? {},
@@ -35409,12 +35444,20 @@ northing meters` + e
                             sticky: !0,
                             className: `section-tooltip`,
                           });
+                        municipalityEditMode &&
+                          onToggleMunicipalitySection &&
+                          t.on(`click`, (t) => {
+                            (t.originalEvent?.preventDefault(),
+                              t.originalEvent?.stopPropagation(),
+                              onToggleMunicipalitySection(e));
+                          });
                       },
                     })
                     .eachLayer((e) => r.sections.addLayer(e)),
                 e)
               ) {
                 let t = o.geoJSON(e, {
+                  interactive: !municipalityEditMode,
                   style: {
                     color: `#7777a7`,
                     weight: 4,
@@ -35444,7 +35487,15 @@ northing meters` + e
               }
             }
             n();
-          }, [e, t, u, q]));
+          }, [
+            e,
+            t,
+            u,
+            q,
+            municipalityEditMode,
+            includedMunicipalityCodes,
+            onToggleMunicipalitySection,
+          ]));
         let y = !!e?.features.length;
         return (0, Y.jsxs)(Y.Fragment, {
           children: [
@@ -35532,6 +35583,8 @@ northing meters` + e
       }
       var Xc = { data: null, fileName: `` },
         Zc = [
+          `MUNDISSEC`,
+          `mundissec`,
           `thematicid`,
           `localid`,
           `CUSEC`,
@@ -35546,6 +35599,7 @@ northing meters` + e
         ],
         Qc = `https://geoserveis.ide.cat/servei/catalunya/inspire-unitats-estadistiques-seccions-censals/wms`,
         $c = `https://api.icgc.cat/territorial/collections/seccions-censals/items`,
+        municipalityApi = `https://api.icgc.cat/territorial/collections/municipis/items`,
         el = `https://geoserveis.icgc.cat/servei/catalunya/cobertes-sol/wms`,
         tl = `SU.VectorStatisticalUnit`,
         nl = `SU.VectorStatisticalUnits.Default`,
@@ -35712,6 +35766,141 @@ northing meters` + e
           ? t(e.geometry.coordinates)
           : e.geometry.coordinates.reduce((e, n) => e + t(n), 0);
       }
+      function municipalityCodeFromFeature(e) {
+        let t = e?.properties ?? {},
+          n = [
+            t.CODIMUNI,
+            t.codimuni,
+            t.CODI_MUNI,
+            t.codi_muni,
+            t.CODI_MUNICIPI,
+            t.codi_municipi,
+            t.MUNICIPI,
+            t.municipi,
+            t.INE,
+            t.ine,
+            e?.id,
+          ]
+            .map((e) => String(e ?? ``).replace(/\D/g, ``))
+            .find((e) => e.length >= 5);
+        return n ?? ``;
+      }
+      function municipalityNameFromFeature(e) {
+        let t = e?.properties ?? {};
+        return String(
+          t.NOMMUNI ??
+            t.nommuni ??
+            t.NOM_MUNI ??
+            t.nom_muni ??
+            t.NOM_MUNICIPI ??
+            t.nom_municipi ??
+            t.NOM ??
+            t.nom ??
+            t.NAME ??
+            t.name ??
+            municipalityCodeFromFeature(e),
+        ).trim();
+      }
+      async function loadMunicipalityCatalog() {
+        let e = new URL(municipalityApi);
+        (e.searchParams.set(`f`, `geojson`),
+          e.searchParams.set(`limit`, `1000`));
+        let t = await fetch(e.toString(), {
+          headers: { accept: `application/geo+json, application/json` },
+        });
+        if (!t.ok)
+          throw Error(
+            `No s’ha pogut carregar la llista oficial de municipis de Catalunya.`,
+          );
+        let n = await t.json(),
+          r = Array.isArray(n?.features) ? n.features.filter(ll) : [];
+        if (!r.length)
+          throw Error(
+            `L’API Territorial de l’ICGC no ha retornat els municipis.`,
+          );
+        return r.sort((e, t) =>
+          municipalityNameFromFeature(e).localeCompare(
+            municipalityNameFromFeature(t),
+            `ca`,
+          ),
+        );
+      }
+      async function loadSectionsForMunicipality(e) {
+        let t = municipalityCodeFromFeature(e),
+          n = t
+            ? await hl({
+                filter: `MUNICIPI = '${t}'`,
+                "filter-lang": `cql2-text`,
+                limit: `10000`,
+              })
+            : null,
+          i = E(e),
+          a =
+            Array.isArray(n?.features) && n.features.length
+              ? n
+              : await hl({
+                  bbox: i.join(`,`),
+                  limit: `10000`,
+                }),
+          r = Array.isArray(a?.features) ? a.features.filter(ll) : [];
+        if (!r.length)
+          throw Error(
+            `No s’han trobat seccions censals dins el terme municipal seleccionat.`,
+          );
+        let o = municipalityNameFromFeature(e)
+            .normalize(`NFD`)
+            .replace(/[\u0300-\u036f]/g, ``)
+            .toLocaleLowerCase(`ca`),
+          s = r.filter((e) => {
+            let n = e.properties ?? {},
+              r = String(
+                n.MUNICIPI ??
+                  n.municipi ??
+                  n.CODIMUNI ??
+                  n.codimuni ??
+                  ``,
+              ).replace(/\D/g, ``),
+              i = String(n.NMUN ?? n.nmun ?? ``)
+                .normalize(`NFD`)
+                .replace(/[\u0300-\u036f]/g, ``)
+                .toLocaleLowerCase(`ca`);
+            return (
+              (t &&
+                r &&
+                (r === t || r.startsWith(t) || t.startsWith(r))) ||
+              (o && i === o)
+            );
+          });
+        if (!s.length) {
+          s = r.filter((t) => {
+            let n = bl(t, e);
+            return !!(n && yl(n) / Math.max(yl(t), 1) >= 0.985);
+          });
+        }
+        if (!s.length)
+          throw Error(
+            `No s’han pogut relacionar les seccions censals amb el municipi seleccionat.`,
+          );
+        return S(s);
+      }
+      function municipalityAaeFromSections(e, t, n) {
+        if (!t.length)
+          throw Error(`L’AAE ha de contenir almenys una secció censal.`);
+        let i = e.features.filter((e, n) => t.includes(xl(e, n))),
+          r = i.length === 1 ? i[0] : fl(S(i));
+        return S([
+          {
+            ...r,
+            properties: {
+              ...(r.properties ?? {}),
+              name: `AAE de ${n}`,
+              municipality: n,
+              sectionCodes: t.join(`,`),
+              source: `API Territorial ICGC · terme municipal i seccions censals`,
+            },
+          },
+        ]);
+      }
       function bl(e, t) {
         try {
           return qe(S([e, t]));
@@ -35723,7 +35912,7 @@ northing meters` + e
         let n = e.properties ?? {};
         for (let e of Zc)
           if (n[e] !== void 0 && n[e] !== null && String(n[e]).trim())
-            return String(n[e]).trim();
+            return String(n[e]).trim().replace(/^ID\.SU\./, ``);
         return `SC-${String(t + 1).padStart(3, `0`)}`;
       }
       function Sl(e) {
@@ -36107,14 +36296,17 @@ northing meters` + e
           resolution: l,
         };
       }
-      async function syncTerritoryWithStudio(e, t, n) {
+      async function syncTerritoryWithStudio(e, t, n, sectionCollection) {
         let r = new URLSearchParams(window.location.search),
           i = window.__LLB_STUDIO_PROJECT_ID || r.get(`project`) || ``,
           a = r.get(`studioOrigin`) ?? ``,
           studioApi = r.get(`studioApi`) ?? ``,
           studioSession = r.get(`studioSession`) ?? ``;
         if (!i) {
-          window.__LLB_STUDIO_STATUS?.(`Selecciona un projecte de l’Studio abans de calcular.`, `error`);
+          window.__LLB_STUDIO_STATUS?.(
+            `Càlcul de prova completat. No s’ha desat a l’Studio.`,
+            `success`,
+          );
           return;
         }
         let o = Math.round((yl(e) / 1e4) * 100) / 100,
@@ -36134,7 +36326,7 @@ northing meters` + e
             itemCount: t.length,
             warningCount: n,
             summary: `${t.length} seccions · ${o.toLocaleString(`ca-ES`)} ha`,
-            source: `Calculadora territorial AAE v8`,
+            source: `Calculadora territorial AAE v9`,
             externalSubmissionId: submissionId,
             versionLabel: `Versió AAE`,
             submissionType: `aae`,
@@ -36143,6 +36335,7 @@ northing meters` + e
               areaHa: o,
               censusCodes: t.map((e) => e.code),
               aaeGeoJson: e,
+              sectionGeoJson: sectionCollection,
               results: s,
             },
           };
@@ -36154,7 +36347,7 @@ northing meters` + e
                 headers: {
                   "Content-Type": `application/json`,
                   "X-Studio-Session": studioSession,
-                  "X-Studio-Actor": `Calculadora territorial AAE v8`,
+                  "X-Studio-Actor": `Calculadora territorial AAE v9`,
                 },
                 body: JSON.stringify(payload),
               }),
@@ -36193,6 +36386,20 @@ northing meters` + e
           [x, C] = (0, _.useState)(``),
           [w, T] = (0, _.useState)(0),
           [selectedResultCode, setSelectedResultCode] = (0, _.useState)(null),
+          [municipalityCatalog, setMunicipalityCatalog] = (0, _.useState)([]),
+          [municipalityChoice, setMunicipalityChoice] = (0, _.useState)(``),
+          [municipalityCatalogLoading, setMunicipalityCatalogLoading] = (0,
+          _.useState)(!0),
+          [municipalityCatalogError, setMunicipalityCatalogError] = (0,
+          _.useState)(``),
+          [municipalityLoading, setMunicipalityLoading] = (0, _.useState)(!1),
+          [municipalitySections, setMunicipalitySections] = (0, _.useState)(
+            null,
+          ),
+          [includedMunicipalityCodes, setIncludedMunicipalityCodes] = (0,
+          _.useState)([]),
+          [selectedMunicipalityName, setSelectedMunicipalityName] = (0,
+          _.useState)(``),
           E = (0, _.useRef)(0),
           D = (0, _.useRef)(0),
           O = (0, _.useMemo)(
@@ -36203,6 +36410,29 @@ northing meters` + e
             () => i.find((e) => e.code === selectedResultCode) ?? null,
             [i, selectedResultCode],
           );
+        (0, _.useEffect)(() => {
+          let e = !1;
+          (setMunicipalityCatalogLoading(!0),
+            setMunicipalityCatalogError(``),
+            loadMunicipalityCatalog()
+              .then((t) => {
+                e || setMunicipalityCatalog(t);
+              })
+              .catch((t) => {
+                e ||
+                  setMunicipalityCatalogError(
+                    t instanceof Error
+                      ? t.message
+                      : `No s’ha pogut carregar la llista de municipis.`,
+                  );
+              })
+              .finally(() => {
+                e || setMunicipalityCatalogLoading(!1);
+              }));
+          return () => {
+            e = !0;
+          };
+        }, []);
         function ee(
           e,
           n,
@@ -36221,6 +36451,115 @@ northing meters` + e
             C(``),
             T(0));
         }
+        function clearMunicipalityMode() {
+          (setMunicipalitySections(null),
+            setIncludedMunicipalityCodes([]),
+            setSelectedMunicipalityName(``));
+        }
+        async function selectWholeMunicipality() {
+          let e = municipalityCatalog.find(
+            (e) => municipalityCodeFromFeature(e) === municipalityChoice,
+          );
+          if (!e) {
+            setMunicipalityCatalogError(`Selecciona un municipi de Catalunya.`);
+            return;
+          }
+          let n = municipalityNameFromFeature(e),
+            r = municipalityCodeFromFeature(e);
+          (setMunicipalityLoading(!0),
+            setMunicipalityCatalogError(``),
+            s(``),
+            h(``),
+            b(5),
+            v(`Carregant el terme municipal i les seccions de ${n}…`));
+          try {
+            let i = await loadSectionsForMunicipality(e),
+              a = i.features.map((e, t) => xl(e, t)),
+              o = S([
+                {
+                  ...e,
+                  properties: {
+                    ...(e.properties ?? {}),
+                    name: `Terme municipal de ${n}`,
+                    municipality: n,
+                    sectionCodes: a.join(`,`),
+                    source: `API Territorial ICGC · municipis`,
+                  },
+                },
+              ]);
+            (setMunicipalitySections(i),
+              setIncludedMunicipalityCodes(a),
+              setSelectedMunicipalityName(n),
+              ee(
+                o,
+                `AAE_terme_municipal_${r || n}.geojson`,
+                i,
+                `Terme municipal complet de ${n} · ${a.length} seccions seleccionades`,
+              ),
+              h(
+                `${a.length} seccions seleccionades. Clica una secció al mapa per treure-la o tornar-la a afegir.`,
+              ));
+          } catch (e) {
+            (setMunicipalityCatalogError(
+              e instanceof Error
+                ? e.message
+                : `No s’ha pogut carregar el terme municipal.`,
+            ),
+              v(`No s’ha pogut preparar el municipi seleccionat`),
+              b(0));
+          } finally {
+            setMunicipalityLoading(!1);
+          }
+        }
+        let toggleMunicipalitySection = (0, _.useCallback)(
+          (e) => {
+            if (!municipalitySections || !selectedMunicipalityName) return;
+            let n = municipalitySections.features.findIndex((t) => t === e),
+              r = xl(e, Math.max(0, n)),
+              i = new Set(includedMunicipalityCodes);
+            i.has(r) ? i.delete(r) : i.add(r);
+            if (!i.size) {
+              (s(`L’AAE ha de contenir almenys una secció censal.`),
+                setMunicipalityCatalogError(
+                  `No es pot excloure l’última secció del municipi.`,
+                ));
+              return;
+            }
+            try {
+              let e = municipalitySections.features
+                  .map((e, t) => ({ code: xl(e, t), feature: e }))
+                  .filter((e) => i.has(e.code))
+                  .map((e) => e.code),
+                n = municipalityAaeFromSections(
+                  municipalitySections,
+                  e,
+                  selectedMunicipalityName,
+                );
+              (setIncludedMunicipalityCodes(e),
+                setMunicipalityCatalogError(``),
+                ee(
+                  n,
+                  `AAE_${selectedMunicipalityName}.geojson`,
+                  municipalitySections,
+                  `${e.length} seccions seleccionades de ${selectedMunicipalityName} · prem «Calcula»`,
+                ),
+                h(
+                  `${e.length} seccions incloses. Les seccions vermelles queden fora de l’AAE.`,
+                ));
+            } catch (e) {
+              setMunicipalityCatalogError(
+                e instanceof Error
+                  ? e.message
+                  : `No s’ha pogut modificar la selecció municipal.`,
+              );
+            }
+          },
+          [
+            includedMunicipalityCodes,
+            municipalitySections,
+            selectedMunicipalityName,
+          ],
+        );
         async function k() {
           let e = pl(u);
           if (e.invalid.length) {
@@ -36243,6 +36582,7 @@ northing meters` + e
           }
           let t = D.current + 1;
           ((D.current = t),
+            clearMunicipalityMode(),
             p(!0),
             h(``),
             s(``),
@@ -36297,8 +36637,9 @@ northing meters` + e
           }
         }
         async function te(e, t) {
-          let n = E.current + 1;
-          ((E.current = n),
+          let preparedSections = n,
+            calculationRun = E.current + 1;
+          ((E.current = calculationRun),
             r(null),
             a([]),
             setSelectedResultCode(null),
@@ -36309,8 +36650,11 @@ northing meters` + e
             v(`Localitzant les seccions censals oficials…`));
           try {
             let t = fl(e),
-              i = await Pl(t);
-            if (E.current !== n) return;
+              i =
+                preparedSections?.features?.length
+                  ? preparedSections
+                  : await Pl(t);
+            if (E.current !== calculationRun) return;
             let o = i.features.filter((e) => {
               let n = bl(e, t);
               return !!(n && yl(n) >= 0.5);
@@ -36324,7 +36668,7 @@ northing meters` + e
               c = [],
               l = 0;
             for (let e = 0; e < o.length; e += 1) {
-              if (E.current !== n) return;
+              if (E.current !== calculationRun) return;
               let i = o[e];
               v(
                 `Analitzant cobertes residencials · secció ${e + 1} de ${o.length}`,
@@ -36377,9 +36721,9 @@ northing meters` + e
             ),
               v(`Càlcul completat`),
               b(100),
-              syncTerritoryWithStudio(t, s, l));
+              syncTerritoryWithStudio(t, s, l, i));
           } catch (e) {
-            if (E.current !== n) return;
+            if (E.current !== calculationRun) return;
             (s(
               e instanceof Error
                 ? e.message
@@ -36387,12 +36731,13 @@ northing meters` + e
             ),
               v(`No s’ha pogut completar el càlcul`));
           } finally {
-            E.current === n && l(!1);
+            E.current === calculationRun && l(!1);
           }
         }
         async function A(e) {
           if (e)
             try {
+              clearMunicipalityMode();
               ee(await dl(e), e.name);
             } catch (e) {
               (s(
@@ -36408,6 +36753,7 @@ northing meters` + e
             ne();
             return;
           }
+          clearMunicipalityMode();
           ee(e, `Polígon dibuixat al mapa`);
         }
         function ne() {
@@ -36421,6 +36767,9 @@ northing meters` + e
             l(!1),
             p(!1),
             h(``),
+            setMunicipalityChoice(``),
+            setMunicipalityCatalogError(``),
+            clearMunicipalityMode(),
             b(0),
             v(`Carrega el KML per començar`),
             C(``),
@@ -36532,6 +36881,106 @@ northing meters` + e
                           ],
                         }),
                       ],
+                    }),
+                    (0, Y.jsxs)(`div`, {
+                      className: `municipality-card ${municipalitySections ? `complete` : ``}`,
+                      children: [
+                        (0, Y.jsxs)(`div`, {
+                          className: `municipality-heading`,
+                          children: [
+                            (0, Y.jsx)(`div`, {
+                              className: `municipality-icon`,
+                              "aria-hidden": `true`,
+                              children: municipalitySections ? `✓` : `TM`,
+                            }),
+                            (0, Y.jsxs)(`div`, {
+                              children: [
+                                (0, Y.jsx)(`strong`, {
+                                  children: `Municipi de Catalunya`,
+                                }),
+                                (0, Y.jsx)(`span`, {
+                                  children: `Selecciona automàticament tot el terme municipal.`,
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        (0, Y.jsx)(`label`, {
+                          htmlFor: `municipality-select`,
+                          children: `Municipi`,
+                        }),
+                        (0, Y.jsxs)(`select`, {
+                          id: `municipality-select`,
+                          value: municipalityChoice,
+                          disabled:
+                            municipalityCatalogLoading ||
+                            municipalityLoading ||
+                            c ||
+                            f,
+                          onChange: (e) => {
+                            (setMunicipalityChoice(e.target.value),
+                              setMunicipalityCatalogError(``));
+                          },
+                          children: [
+                            (0, Y.jsx)(`option`, {
+                              value: ``,
+                              children: municipalityCatalogLoading
+                                ? `Carregant municipis…`
+                                : `Selecciona un municipi`,
+                            }),
+                            municipalityCatalog.map((e) =>
+                              (0, Y.jsx)(
+                                `option`,
+                                {
+                                  value: municipalityCodeFromFeature(e),
+                                  children: municipalityNameFromFeature(e),
+                                },
+                                municipalityCodeFromFeature(e),
+                              ),
+                            ),
+                          ],
+                        }),
+                        (0, Y.jsx)(`button`, {
+                          className: `municipality-load-button`,
+                          type: `button`,
+                          disabled:
+                            !municipalityChoice ||
+                            municipalityCatalogLoading ||
+                            municipalityLoading ||
+                            c ||
+                            f,
+                          onClick: () => void selectWholeMunicipality(),
+                          children: municipalityLoading
+                            ? `Carregant el municipi…`
+                            : `Selecciona tot el terme municipal`,
+                        }),
+                        municipalitySections &&
+                          (0, Y.jsxs)(`p`, {
+                            className: `municipality-success`,
+                            children: [
+                              (0, Y.jsx)(`strong`, {
+                                children: selectedMunicipalityName,
+                              }),
+                              (0, Y.jsxs)(`span`, {
+                                children: [
+                                  includedMunicipalityCodes.length,
+                                  ` seccions incloses de `,
+                                  municipalitySections.features.length,
+                                  `. Clica-les al mapa per treure-les o afegir-les.`,
+                                ],
+                              }),
+                            ],
+                          }),
+                        municipalityCatalogError &&
+                          (0, Y.jsx)(`p`, {
+                            className: `municipality-error`,
+                            children: municipalityCatalogError,
+                          }),
+                      ],
+                    }),
+                    (0, Y.jsx)(`div`, {
+                      className: `input-divider`,
+                      children: (0, Y.jsx)(`span`, { children: `o bé` }),
                     }),
                     (0, Y.jsxs)(`div`, {
                       className: `single-upload ${e.data ? `complete` : ``}`,
@@ -36706,6 +37155,9 @@ northing meters` + e
                       sections: n,
                       selectedResult,
                       onChange: j,
+                      editableSections: !!municipalitySections,
+                      includedSectionCodes: includedMunicipalityCodes,
+                      onToggleSection: toggleMunicipalitySection,
                     }),
                     selectedResult &&
                       (0, Y.jsxs)(`div`, {
@@ -39641,6 +40093,98 @@ northing meters` + e
       }
       .studio-project-card small.success { color: #17664d; }
       .studio-project-card small.error { color: #9b3b2d; }
+      .municipality-card {
+        background: #f3f8f6;
+        border: 1px solid #c9ddd7;
+        border-radius: 14px;
+        display: grid;
+        gap: 9px;
+        padding: 13px;
+      }
+      .municipality-card.complete {
+        background: #edf8f3;
+        border-color: #94c7b5;
+      }
+      .municipality-heading {
+        align-items: center;
+        display: flex;
+        gap: 10px;
+      }
+      .municipality-heading > div:last-child {
+        display: grid;
+        gap: 2px;
+      }
+      .municipality-heading strong {
+        color: #173b39;
+        font-size: 12px;
+      }
+      .municipality-heading span {
+        color: #607a75;
+        font-size: 9px;
+        line-height: 1.35;
+      }
+      .municipality-icon {
+        align-items: center;
+        background: #d8ebe6;
+        border-radius: 9px;
+        color: #17664d;
+        display: flex;
+        flex: 0 0 32px;
+        font-size: 10px;
+        font-weight: 900;
+        height: 32px;
+        justify-content: center;
+      }
+      .municipality-card > label {
+        color: #42625e;
+        font-size: 9px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+      .municipality-card select {
+        background: #fff;
+        border: 1px solid #accbc3;
+        border-radius: 9px;
+        color: #173b39;
+        min-width: 0;
+        padding: 9px 10px;
+        width: 100%;
+      }
+      .municipality-load-button {
+        background: #17664d;
+        border: 0;
+        border-radius: 9px;
+        color: #fff;
+        cursor: pointer;
+        font-size: 10px;
+        font-weight: 800;
+        padding: 10px 11px;
+      }
+      .municipality-load-button:disabled {
+        cursor: not-allowed;
+        opacity: .5;
+      }
+      .municipality-success,
+      .municipality-error {
+        border-radius: 8px;
+        display: grid;
+        font-size: 9px;
+        gap: 2px;
+        line-height: 1.4;
+        margin: 0;
+        padding: 8px 9px;
+      }
+      .municipality-success {
+        background: #dff2e9;
+        color: #17664d;
+      }
+      .municipality-error {
+        background: #fff0ec;
+        color: #9b3b2d;
+      }
+      .municipality-card.complete + .input-divider {
+        margin-top: 2px;
+      }
     </style>
     <script>
       (function () {
@@ -39660,7 +40204,7 @@ northing meters` + e
           card.id = "studio-project-card";
           card.className = "studio-project-card";
           card.innerHTML =
-            '<span>Projecte de destinació a l’Studio</span>' +
+            '<span>Desament a l’Studio (opcional)</span>' +
             '<select id="studio-project-select" aria-label="Projecte de l’Studio">' +
             '<option value="">Carregant projectes…</option></select>' +
             '<small id="studio-sync-state">Connectant amb l’Studio…</small>';
@@ -39671,8 +40215,8 @@ northing meters` + e
             window.__LLB_STUDIO_PROJECT_ID = select.value;
             window.__LLB_STUDIO_PROJECT_NAME = option ? option.textContent : "";
             window.__LLB_STUDIO_STATUS(
-              select.value ? "Projecte seleccionat. El pròxim càlcul es desarà com una nova versió." : "Selecciona un projecte.",
-              select.value ? "" : "error"
+              select.value ? "Projecte seleccionat. El pròxim càlcul es desarà com una nova versió." : "Mode de prova. El càlcul no es desarà.",
+              select.value ? "" : "success"
             );
           });
 
@@ -39687,6 +40231,10 @@ northing meters` + e
           }).then(function (body) {
             var projects = Array.isArray(body.projects) ? body.projects : [];
             select.replaceChildren();
+            var trial = document.createElement("option");
+            trial.value = "";
+            trial.textContent = "Càlcul de prova · no es desa";
+            select.appendChild(trial);
             projects.forEach(function (project) {
               var option = document.createElement("option");
               option.value = project.id;
@@ -39695,23 +40243,24 @@ northing meters` + e
               select.appendChild(option);
             });
             if (!projects.length) {
-              var empty = document.createElement("option");
-              empty.value = "";
-              empty.textContent = "No hi ha projectes actius";
-              select.appendChild(empty);
-              select.disabled = true;
+              trial.textContent = "Càlcul de prova · no hi ha projectes actius";
               window.__LLB_STUDIO_PROJECT_ID = "";
               window.__LLB_STUDIO_PROJECT_NAME = "";
-              window.__LLB_STUDIO_STATUS("Crea primer un projecte a l’Studio.", "error");
+              window.__LLB_STUDIO_STATUS("Mode de prova disponible. El càlcul no es desarà.", "success");
               return;
             }
             select.value = projects.some(function (project) { return project.id === initialProjectId; })
               ? initialProjectId
-              : projects[0].id;
+              : "";
             var selected = projects.find(function (project) { return project.id === select.value; });
             window.__LLB_STUDIO_PROJECT_ID = select.value;
             window.__LLB_STUDIO_PROJECT_NAME = selected ? selected.name : "";
-            window.__LLB_STUDIO_STATUS("Connectat. Cada càlcul complet es conservarà com una nova versió de l’AAE.", "success");
+            window.__LLB_STUDIO_STATUS(
+              select.value
+                ? "Connectat. Cada càlcul complet es conservarà com una nova versió de l’AAE."
+                : "Mode de prova. Selecciona un projecte només si vols desar el càlcul.",
+              "success"
+            );
           }).catch(function (error) {
             select.innerHTML = '<option value="">Connexió no disponible</option>';
             select.disabled = true;
